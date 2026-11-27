@@ -25,14 +25,16 @@
   #hud-fuel-bar { width: 180px; height: 10px; background: #3a332a; border-radius: 5px; overflow: hidden; margin: 2px 0 4px; }
   #hud-fuel-fill { height: 100%; width: 100%; background: var(--amber); }
   #hud-mission { color: var(--amber); font-weight: 700; }
-  #hud-waypoint { margin-top: 6px; }
+  #hud-approach { color: var(--amber); font-size: 12px; }
   #hud-arrow { display: inline-block; color: var(--amber); font-size: 18px; transition: transform 0.2s; }
   #hud-stall { visibility: hidden; color: var(--red); font-weight: 700; font-size: 16px;
     animation: blink 0.5s steps(2) infinite; }
   @keyframes blink { 50% { opacity: 0.25; } }
   /* --- banner + hints --- */
   #banner { position: fixed; top: 22%; left: 50%; transform: translateX(-50%); z-index: 6;
-    padding: 10px 22px; font-size: 17px; font-weight: 700; visibility: hidden; text-align: center; }
+    padding: 10px 22px; font-size: 17px; font-weight: 700; visibility: hidden; text-align: center;
+    background: rgba(20, 18, 14, 0.88);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.65); }
   #banner.warn { color: var(--red); border-color: var(--red); }
   #banner.info { color: var(--cream); }
   #hint { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 5;
@@ -54,7 +56,7 @@
   .mission-title { font-size: 16px; font-weight: 700; }
   .mission-brief { font-size: 12px; line-height: 1.5; color: #d8cbb2; }
   .mission-meta { font-size: 11px; color: var(--amber); }
-  #menu .controls { font-size: 12px; color: #cfc0a4; line-height: 1.8; text-align: center; }
+  #menu .controls { font-size: 12px; color: #cfc0a4; line-height: 1.8; text-align: center; max-width: 920px; padding: 0 16px; }
   #menu .controls b { color: var(--cream); }
   /* --- result panel --- */
   #panel { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center;
@@ -73,7 +75,7 @@
 <canvas id="scene" aria-label="Pos Punggung Awan: fly the STOL cargo plane between mountain airstrips"></canvas>
 
 <div id="hud-top" class="panel">
-  <div class="gauge"><div class="label">ALT</div><div class="value"><span id="hud-alt">0</span><span class="unit"> m</span></div></div>
+  <div class="gauge"><div class="label">ALT AGL</div><div class="value"><span id="hud-alt">0</span><span class="unit"> m</span></div></div>
   <div class="gauge"><div class="label">SPEED</div><div class="value"><span id="hud-spd">0</span><span class="unit"> km/h</span></div></div>
   <div class="gauge"><div class="label">HEADING</div><div class="value"><span id="hud-hdg">000</span><span class="unit">°</span></div></div>
   <canvas id="hud-compass" width="190" height="34"></canvas>
@@ -86,6 +88,7 @@
   <div id="hud-fuel-bar"><div id="hud-fuel-fill"></div></div>
   <div id="hud-gear">GEAR 100%</div>
   <div id="hud-cargo">CARGO $0 · 100%</div>
+  <div id="hud-approach"></div>
   <div id="hud-waypoint"><span id="hud-arrow">➤</span> <span id="hud-waypoint-text"></span></div>
   <div id="hud-stall">⚠ STALL</div>
 </div>
@@ -101,7 +104,9 @@
     <b>W/S</b> throttle &nbsp; <b>↑/↓</b> pitch &nbsp; <b>←/→</b> bank &nbsp; <b>Space</b> rem &nbsp;
     <b>C</b> kamera &nbsp; <b>P</b> jeda &nbsp; <b>R</b> ulang &nbsp; <b>M</b> menu<br>
     Muatan memengaruhi akselerasi dan kemampuan menanjak. Mendaratlah lembut di strip tujuan:
-    turun pelan, sayap rata, searah landasan. Bahan bakar terbatas — isi ulang di pangkalan.
+    kecepatan sentuh 25–38 m/s menurut muatan (angka tiap misi ada di kartu dan HUD),
+    turun ≤2,5–3,5 m/s, sayap rata, searah landasan. Bonus +150: lewati celah di antara
+    dua puncak barat laut. Bahan bakar terbatas — isi ulang di pangkalan.
   </div>
 </div>
 

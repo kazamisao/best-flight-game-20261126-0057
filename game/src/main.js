@@ -1,8 +1,9 @@
 // Pos Punggung Awan — game loop, input, states and wiring. The plane flies
 // between three short mountain airstrips; the landing itself is the game.
 import { createPlane, stepPlane, angleDiff } from './flight_model.js';
-import { terrainHeight, runwayAt, runwayById, RUNWAYS } from './mountain_terrain.js';
-import { MISSIONS, missionById, scoreDelivery, applyLandingDamage } from './missions.js';
+import { terrainHeight, runwayAt, runwayById, RUNWAYS, GAP, gapCrossed } from './mountain_terrain.js';
+import { MISSIONS, missionById, scoreDelivery, applyLandingDamage, approachLimits } from './missions.js';
+import { CARGO_TYPES } from './cargo.js';
 import { buildAircraft, setCargoColor } from './aircraft.js';
 import { buildTerrain, buildRunways, buildTrees, buildBaseProps, buildSky } from './terrain_mesh.js';
 import { createCameraRig, updateChaseCamera, updateOrbitCamera, cycleCameraMode, CAMERA_MODES } from './camera.js';
@@ -40,7 +41,7 @@ const BASE = runwayById('pangkalan');
 let plane = createPlane({ x: BASE.x, y: BASE.elevation + PHYSICS.GEAR_HEIGHT, z: BASE.z, heading: BASE.heading, speed: 0, onGround: true });
 let aircraft = buildAircraft();
 scene.add(aircraft);
-let state = 'menu'; // menu | flying | delivered | crashed | base
+let state = 'menu'; // menu | flying | delivered | crashed | base | repair | timeout
 let mission = null;
 let elapsed = 0;
 let frozen = false;
@@ -51,6 +52,9 @@ let bannerUntil = 0;
 let shotCamera = null;
 let orbitTime = 0;
 let stallWarnedAt = 0;
+let gearWarnedAt = 0;
+let gapAwarded = false;
+let prevPos = null;
 let lastDelivery = null;
 
 const keys = {};
@@ -63,13 +67,20 @@ function setBanner(text, kind = '', seconds = 3) {
 }
 
 function spawnAtBase() {
+  // Start at the threshold, not the strip centre: the whole strip is the
+  // takeoff roll, and a heavy load needs nearly all of it (about 124 m).
+  const dx = Math.cos(BASE.heading), dz = Math.sin(BASE.heading);
+  const sx = BASE.x - dx * (BASE.length / 2 - 4);
+  const sz = BASE.z - dz * (BASE.length / 2 - 4);
   plane = createPlane({
-    x: BASE.x, y: BASE.elevation + PHYSICS.GEAR_HEIGHT, z: BASE.z,
+    x: sx, y: BASE.elevation + PHYSICS.GEAR_HEIGHT, z: sz,
     heading: BASE.heading, speed: 0, onGround: true,
   });
   plane.fuel = 1;
   throttle = 0;
   elapsed = 0;
+  gapAwarded = false;
+  prevPos = null;
   scene.remove(aircraft);
   aircraft = buildAircraft(mission ? mission.cargo.color : '#d8b25a');
   scene.add(aircraft);
@@ -92,7 +103,7 @@ function startMission(id) {
 function startFreeFlight(cargoId = null) {
   mission = null;
   spawnAtBase();
-  if (cargoId) setCargoColor(aircraft, '#d8b25a');
+  if (cargoId) setCargoColor(aircraft, CARGO_TYPES[cargoId]?.color ?? '#d8b25a');
   beacon.visible = false;
   state = 'flying';
   hideMenu();
@@ -135,9 +146,18 @@ function deliverAt(runway, result) {
     Waktu ${Math.round(result.timeSec)} dtk · Bahan bakar tersisa ${Math.round(result.fuelLeft * 100)}% ·
     Kondisi roda ${Math.round(plane.gearHealth)}%</p>
     <p>Nilai muatan $${b.cargo.toLocaleString('en-US')} + bonus bahan bakar $${b.fuel}
-    ${b.time ? ` + bonus waktu $${b.time}` : ''} = <b>$${score.total.toLocaleString('en-US')}</b></p>`, [
+    ${b.time ? ` + bonus waktu $${b.time}` : ''}${b.gap ? ` + bonus celah $${b.gap}` : ''} = <b>$${score.total.toLocaleString('en-US')}</b></p>`, [
     { label: 'Misi Berikutnya', onClick: nextMission },
     { label: 'Terbang Bebas', onClick: () => startFreeFlight() },
+    { label: 'Menu Utama', onClick: goMenu },
+  ]);
+}
+
+function repairPanel() {
+  state = 'repair';
+  showPanel('PERBAIKAN RODA', `<p>Roda rusak (${Math.round(plane.gearHealth)}%) — di bawah 40% pesawat tidak boleh lepas landas.</p>
+    <p>Perhentian perbaikan di strip ini memulihkan roda ke 100%. Bahan bakar hanya diisi ulang di pangkalan.</p>`, [
+    { label: 'Perbaiki Roda', onClick: () => { plane.gearHealth = 100; state = 'flying'; hidePanel(); } },
     { label: 'Menu Utama', onClick: goMenu },
   ]);
 }
@@ -154,11 +174,11 @@ function basePanel() {
 }
 
 function handleTouchdown(ev, runway) {
-  applyLandingDamage(plane, ev.quality);
+  applyLandingDamage(plane, ev.quality, mission ? mission.cargo : CARGO_TYPES.medicine);
   playThump(ev.quality === 'hard');
-  if (ev.quality === 'crash') return; // crash event handles it
   if (!mission) {
     if (runway.id === 'pangkalan') basePanel();
+    else if (plane.gearHealth < 40) repairPanel();
     else setBanner(`Mendarat di ${runway.name}.`, 'info', 3);
     return;
   }
@@ -168,12 +188,15 @@ function handleTouchdown(ev, runway) {
       timeSec: elapsed,
       fuelLeft: plane.fuel,
       cargoHealth: plane.cargoHealth,
+      gapBonus: gapAwarded ? GAP.bonus : 0,
     };
     // A fragile load is ruined by a hard touchdown even if the plane survives.
     if (mission.id === 'fragile' && ev.quality === 'hard') result.cargoHealth = 0;
     deliverAt(runway, result);
   } else if (runway.id === 'pangkalan') {
     basePanel();
+  } else if (plane.gearHealth < 40) {
+    repairPanel();
   } else {
     setBanner(`Mendarat di ${runway.name} — bukan tujuan (${runwayById(mission.targetRunway).name}). Lepas landas lagi!`, 'warn', 4);
   }
@@ -193,9 +216,10 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyC' && state === 'flying') {
     setBanner(`Kamera: ${cycleCameraMode(rig)}`, 'info', 2);
   }
-  if (e.code === 'KeyR' && (state === 'crashed' || state === 'delivered' || state === 'base')) {
-    if (state === 'crashed') (mission ? startMission(mission.id) : startFreeFlight());
+  if (e.code === 'KeyR' && (state === 'crashed' || state === 'delivered' || state === 'base' || state === 'repair' || state === 'timeout')) {
+    if (state === 'crashed' || state === 'timeout') (mission ? startMission(mission.id) : startFreeFlight());
     else if (state === 'delivered') nextMission();
+    else if (state === 'repair') { plane.gearHealth = 100; state = 'flying'; hidePanel(); }
     else { state = 'flying'; hidePanel(); }
   }
   if (e.code === 'KeyM') goMenu();
@@ -233,6 +257,7 @@ function hudSnapshot() {
     gearHealth: plane.gearHealth,
     cargoValue: mission ? Math.round(mission.baseValue * (plane.cargoHealth / 100)) : 0,
     cargoHealth: plane.cargoHealth,
+    approach: mission ? approachLimits(mission) : null,
     mission,
     elapsed,
     target: targetInfo,
@@ -261,10 +286,16 @@ function frame() {
     const bankIn = (keys.ArrowRight ? 1 : 0) + (keys.ArrowLeft ? -1 : 0);
     const input = { throttle, pitch: pitchIn, bank: bankIn };
     const strip = runwayAt(plane.x, plane.z);
+    const prev = prevPos ?? { x: plane.x, y: plane.y, z: plane.z };
     const events = stepPlane(plane, input, dt, mission ? mission.cargoKg : 0, terrainHeight, {
       onRunway: !!strip,
       runwayHeading: strip ? strip.heading : 0,
-    });
+    }, { maxTouchdownVy: mission ? mission.maxTouchdownVy : null });
+    if (!gapAwarded && !plane.onGround && gapCrossed(prev, plane)) {
+      gapAwarded = true;
+      setBanner(`CELAH GUNUNG DILEWATI! Bonus +$${GAP.bonus}.`, 'info', 3);
+    }
+    prevPos = { x: plane.x, y: plane.y, z: plane.z };
     elapsed += dt;
     for (const ev of events) {
       if (ev.type === 'stall' && now - stallWarnedAt > 2) {
@@ -275,16 +306,24 @@ function frame() {
       if (ev.type === 'touchdown' && strip) handleTouchdown(ev, strip);
       if (ev.type === 'crash') crashPanel(crashCause(ev));
       if (ev.type === 'takeoff') setBanner('Lepas landas!', 'info', 2);
+      if (ev.type === 'takeoff-blocked' && now - gearWarnedAt > 3) {
+        gearWarnedAt = now;
+        setBanner('RODA RUSAK — di bawah 40%, tidak boleh lepas landas. Mendaratlah untuk perbaikan.', 'warn', 3);
+      }
     }
     if (mission && mission.timeLimitSec !== null && elapsed > mission.timeLimitSec && state === 'flying') {
-      state = 'delivered';
+      state = 'timeout';
       showPanel('WAKTU HABIS', `<p>Obat tidak sampai ke ${runwayById(mission.targetRunway).name} sebelum batas ${mission.timeLimitSec} detik.</p>`, [
         { label: 'Coba Lagi (R)', onClick: () => startMission(mission.id) },
         { label: 'Menu Utama (M)', onClick: goMenu },
       ]);
     }
-    if (plane.fuel <= 0 && !plane.onGround && !banner) setBanner('BAHAN BAKAR HABIS — meluncur! Cari landasan.', 'warn', 4);
+    if (plane.fuel <= 0 && !plane.onGround && now >= bannerUntil) setBanner('BAHAN BAKAR HABIS — meluncur! Cari landasan.', 'warn', 4);
     updateAudio(throttle, plane.speed);
+  } else if (!frozen && !paused && (state === 'base' || state === 'repair')) {
+    // The mission clock keeps running during a base or repair stop: a
+    // timed delivery does not pause while the plane is being serviced.
+    elapsed += dt;
   }
 
   // Sync the mesh to the model.

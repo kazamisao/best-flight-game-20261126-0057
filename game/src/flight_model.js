@@ -36,7 +36,7 @@ export function createPlane(spawn) {
  * `runway` is { onRunway, runwayHeading } for the strip under the plane.
  * Returns an array of events: { type: 'touchdown'|'crash'|'takeoff'|'stall', ... }.
  */
-export function stepPlane(plane, input, dt, cargoKg, groundHeightAt, runway = { onRunway: false, runwayHeading: 0 }) {
+export function stepPlane(plane, input, dt, cargoKg, groundHeightAt, runway = { onRunway: false, runwayHeading: 0 }, opts = {}) {
   const events = [];
   if (plane.crashed) return events;
 
@@ -97,7 +97,7 @@ export function stepPlane(plane, input, dt, cargoKg, groundHeightAt, runway = { 
           speed: plane.speed,
           onRunway: runway.onRunway,
         },
-        runway,
+        { cargoKg, maxTouchdownVy: opts.maxTouchdownVy ?? null },
       );
       if (quality === 'crash') {
         plane.crashed = true;
@@ -115,12 +115,27 @@ export function stepPlane(plane, input, dt, cargoKg, groundHeightAt, runway = { 
   // twice here used to cap the takeoff roll below takeoff speed.)
   if (plane.onGround) {
     plane.speed = Math.max(0, plane.speed - 0.8 * dt);
+    if (!runway.onRunway) {
+      // Rough ground off the strip: the wheels drag hard and the plane
+      // follows the terrain down instead of floating over a falling slope.
+      // A rollout that runs past the far end stops quickly here; taxiing
+      // cross-country is not a way to travel.
+      plane.speed = Math.max(0, plane.speed - 5 * dt);
+      const g = groundHeightAt(plane.x, plane.z) + PHYSICS.GEAR_HEIGHT;
+      if (plane.y > g) plane.y = g;
+    }
     plane.vy = 0;
     const takeoffSpeed = PHYSICS.TAKEOFF_SPEED + cargoKg / 60;
     if (plane.speed >= takeoffSpeed && plane.pitch > 0.12 && !plane.crashed) {
-      plane.onGround = false;
-      plane.airborneTime = 0;
-      events.push({ type: 'takeoff', speed: plane.speed });
+      if (plane.gearHealth < 40) {
+        // Gear gate: a battered undercarriage cannot lift off until the
+        // plane has had a repair stop (automatic at base, panel elsewhere).
+        events.push({ type: 'takeoff-blocked', gearHealth: plane.gearHealth });
+      } else {
+        plane.onGround = false;
+        plane.airborneTime = 0;
+        events.push({ type: 'takeoff', speed: plane.speed });
+      }
     }
   }
 
@@ -137,19 +152,28 @@ export function angleDiff(a, b) {
 
 /**
  * Judge a touchdown. Returns 'soft' | 'firm' | 'hard' | 'crash'.
- * The rules are fixed and shown to the player before landing, so a bad
- * result always traces back to a readable cause: too fast down, too much
+ * The rules are fixed and shown to the player before landing (menu cards
+ * and HUD print the same numbers via approachLimits), so a bad result
+ * always traces back to a readable cause: too fast down, too much
  * bank, wrong heading, wrong speed, or off the strip.
+ * `opts` is { cargoKg, maxTouchdownVy }: the minimum touchdown speed is
+ * the stall speed for the loaded cargo, and a mission's maxTouchdownVy
+ * tightens the firm/hard bands — a fragile load is judged harder than
+ * the classic 2/4/6 m/s bands alone would allow.
  */
-export function classifyTouchdown(contact) {
+export function classifyTouchdown(contact, opts = {}) {
   const { vy, bank, headingError, speed, onRunway } = contact;
+  const cargoKg = opts.cargoKg ?? 0;
   if (!onRunway) return 'crash';
   if (Math.abs(bank) > TOUCHDOWN.MAX_BANK) return 'crash';
   if (headingError > TOUCHDOWN.MAX_HEADING_ERROR) return 'crash';
-  if (speed < TOUCHDOWN.MIN_SPEED || speed > TOUCHDOWN.MAX_SPEED) return 'crash';
+  if (speed < STALL_BASE(cargoKg) || speed > TOUCHDOWN.MAX_SPEED) return 'crash';
+  const maxVy = opts.maxTouchdownVy ?? null;
+  const firmVy = maxVy === null ? TOUCHDOWN.FIRM_VY : Math.min(TOUCHDOWN.FIRM_VY, maxVy + 1);
+  const hardVy = maxVy === null ? TOUCHDOWN.HARD_VY : Math.min(TOUCHDOWN.HARD_VY, maxVy + 2);
   const down = Math.abs(vy);
   if (down <= TOUCHDOWN.SOFT_VY) return 'soft';
-  if (down <= TOUCHDOWN.FIRM_VY) return 'firm';
-  if (down <= TOUCHDOWN.HARD_VY) return 'hard';
+  if (down <= firmVy) return 'firm';
+  if (down <= hardVy) return 'hard';
   return 'crash';
 }

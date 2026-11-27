@@ -1,7 +1,7 @@
 // The cockpit HUD and the menu / result overlays. DOM only, no three.js.
 // Instruments are lit amber on dark glass so they read at a glance in a
 // screenshot: altitude, speed and heading big, fuel and gear always visible.
-import { MISSIONS } from './missions.js';
+import { MISSIONS, approachLimits } from './missions.js';
 
 let els = {};
 
@@ -15,6 +15,7 @@ export function initHud() {
     fuelText: document.getElementById('hud-fuel-text'),
     gear: document.getElementById('hud-gear'),
     cargo: document.getElementById('hud-cargo'),
+    approach: document.getElementById('hud-approach'),
     mission: document.getElementById('hud-mission'),
     timer: document.getElementById('hud-timer'),
     waypoint: document.getElementById('hud-waypoint-text'),
@@ -74,6 +75,10 @@ export function updateHud(s) {
   els.gear.textContent = `GEAR ${Math.round(s.gearHealth)}%`;
   els.gear.style.color = s.gearHealth < 40 ? '#e07856' : '#f2e3c6';
   els.cargo.textContent = `CARGO $${fmt(s.cargoValue)} · ${Math.round(s.cargoHealth)}%`;
+  // The same landing numbers the judge uses, live in the cockpit.
+  els.approach.textContent = s.approach
+    ? `PENDEKATAN ${s.approach.minSpeed}–${s.approach.maxSpeed} m/s · TURUN ≤${s.approach.maxVy} m/s`
+    : '';
   els.mission.textContent = s.mission ? s.mission.title : 'TERBANG BEBAS';
   els.timer.textContent = s.mission && s.mission.timeLimitSec !== null
     ? `⏱ ${fmt(Math.max(0, s.mission.timeLimitSec - s.elapsed))}s`
@@ -108,12 +113,14 @@ export function buildMissionCards(onPick, onFreeFlight) {
   wrap.innerHTML = '';
   MISSIONS.forEach((m, i) => {
     const card = document.createElement('button');
+    const lim = approachLimits(m);
     card.className = 'mission-card';
     card.innerHTML = `<span class="mission-key">${i + 1}</span>
       <span class="mission-title">${m.title}</span>
       <span class="mission-brief">${m.brief}</span>
       <span class="mission-meta">Muatan ${m.cargoKg} kg · Nilai $${m.baseValue.toLocaleString('en-US')}
-      ${m.timeLimitSec ? ` · Batas ${m.timeLimitSec}s` : ' · Tanpa batas waktu'}</span>`;
+      ${m.timeLimitSec ? ` · Batas ${m.timeLimitSec}s` : ' · Tanpa batas waktu'}</span>
+      <span class="mission-meta">Sentuh ${lim.minSpeed}–${lim.maxSpeed} m/s · turun ≤${lim.maxVy} m/s · stall ${lim.stallSpeed} m/s</span>`;
     card.addEventListener('click', () => onPick(m.id));
     wrap.appendChild(card);
   });

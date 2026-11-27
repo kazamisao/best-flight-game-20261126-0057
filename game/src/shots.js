@@ -1,7 +1,7 @@
 // Deterministic screenshot states: ?shot=approach|gap|base|menu places the
 // plane, the mission and the camera exactly, then freezes the simulation so
 // the screenshot is the same every run. One file, one job.
-import { RUNWAYS, runwayById } from './mountain_terrain.js';
+import { runwayById } from './mountain_terrain.js';
 
 /** Place the plane on final approach to a runway, `dist` metres out. */
 function placeOnFinal(plane, runway, dist, heightAbove, speed) {
@@ -39,15 +39,19 @@ export function applyShot(name, game) {
   if (name === 'gap') {
     game.startFreeFlight('heavy');
     const p = game.plane;
-    p.x = -520; p.z = -300; p.y = 305;
-    p.heading = 1.15; p.pitch = 0.04; p.bank = 0.18;
+    // Thread the real gap corridor: between the two north-west peaks,
+    // on the gate heading, below the summits and above the saddle.
+    // Staged 150 m out so both peaks frame the corridor ahead.
+    p.x = -500 + 0.78125 * 150; p.z = -270 - 0.625 * 150; p.y = 170;
+    p.heading = 2.467; p.pitch = 0.04; p.bank = 0.18;
     p.speed = 42; p.throttle = 0.7;
     p.onGround = false;
-    // Three-quarter rear view: wing span, fuselage and tail all read.
+    // Rear view from further back: the plane small against the notch,
+    // both gap peaks flanking the corridor it is about to thread.
     const fx = Math.cos(p.heading), fz = Math.sin(p.heading);
     const rx = Math.cos(p.heading + Math.PI / 2), rz = Math.sin(p.heading + Math.PI / 2);
     game.setShotCamera(
-      { x: p.x - fx * 22 + rx * 20, y: p.y + 6, z: p.z - fz * 22 + rz * 20 },
+      { x: p.x - fx * 35 + rx * 6, y: p.y + 10, z: p.z - fz * 35 + rz * 6 },
       { x: p.x, y: p.y, z: p.z },
     );
     game.freeze();
@@ -74,5 +78,3 @@ export function applyShot(name, game) {
   }
   return false;
 }
-
-export { RUNWAYS };

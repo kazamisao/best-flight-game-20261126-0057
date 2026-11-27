@@ -3,10 +3,10 @@
 // flat and the trees stay off them. The same numbers build the meshes in
 // terrain_mesh.js.
 export const RUNWAYS = [
-  { id: 'pangkalan', name: 'Pangkalan Awan', x: 0, z: 0, heading: 0, length: 130, width: 15, elevation: 170 },
-  { id: 'kabut', name: 'Puncak Kabut', x: -720, z: -820, heading: 0.6, length: 120, width: 14, elevation: 230 },
-  { id: 'pinus', name: 'Lembah Pinus', x: 680, z: -520, heading: -0.9, length: 120, width: 14, elevation: 200 },
-  { id: 'amber', name: 'Tebing Amber', x: 180, z: 780, heading: 1.8, length: 120, width: 14, elevation: 250 },
+  { id: 'pangkalan', name: 'Pangkalan Awan', x: 0, z: 0, heading: 0, length: 140, width: 15, elevation: 170 },
+  { id: 'kabut', name: 'Puncak Kabut', x: -720, z: -820, heading: 0.6, length: 140, width: 14, elevation: 230 },
+  { id: 'pinus', name: 'Lembah Pinus', x: 680, z: -520, heading: -0.9, length: 140, width: 14, elevation: 200 },
+  { id: 'amber', name: 'Tebing Amber', x: 180, z: 780, heading: 1.8, length: 140, width: 14, elevation: 250 },
 ];
 
 export function runwayById(id) {
@@ -38,14 +38,58 @@ function fbm(x, z) {
     + valueNoise(x * 4.31 + 13.7, z * 4.31 + 9.4) * 0.15;
 }
 
-// A few tall scenery peaks far from any strip, for the gap-flyby shot.
+// A few tall scenery peaks far from any strip. The first two stand close
+// together in the north-west and form the gap-flyby corridor: a real
+// saddle between them that the plane can thread for a bonus (see GAP).
 const PEAKS = [
-  { x: -420, z: -260, h: 150, r: 220 },
+  { x: -620, z: -420, h: 185, r: 150 },
+  { x: -380, z: -120, h: 185, r: 150 },
   { x: 560, z: 480, h: 165, r: 240 },
   { x: -180, z: 620, h: 140, r: 200 },
   { x: 900, z: 300, h: 155, r: 260 },
   { x: -950, z: 420, h: 145, r: 230 },
+  { x: 1050, z: -350, h: 150, r: 220 },
 ];
+
+/**
+ * The gap corridor: the saddle between the two north-west peaks. The
+ * gate line runs through the saddle centre (cx, cz) along (dx, dz);
+ * flying across it inside the half-width and below the ceiling — above
+ * the saddle floor, below the summits — counts as threading the gap.
+ * `ceilingY` sits below both summits (base + 185), so "through" really
+ * means between the peaks, not over them.
+ */
+export const GAP = {
+  cx: -500, cz: -270,
+  dx: -0.78125, dz: 0.625, // flight direction through the corridor
+  halfWidth: 60,
+  ceilingY: 240,
+  bonus: 150,
+};
+
+/**
+ * True when the segment prev -> curr crosses the gap gate inside the
+ * corridor: across the gate line, within the half-width, above the
+ * saddle floor and below the peaks. Pure geometry; call once per frame
+ * with the plane's previous and current positions.
+ */
+export function gapCrossed(prev, curr) {
+  const ax = prev.x - GAP.cx, az = prev.z - GAP.cz;
+  const bx = curr.x - GAP.cx, bz = curr.z - GAP.cz;
+  const aAlong = ax * GAP.dx + az * GAP.dz;
+  const bAlong = bx * GAP.dx + bz * GAP.dz;
+  if (!(aAlong < 0 && bAlong >= 0)) return false;
+  const t = -aAlong / (bAlong - aAlong);
+  const cx = prev.x + (curr.x - prev.x) * t;
+  const cz = prev.z + (curr.z - prev.z) * t;
+  const cy = prev.y + (curr.y - prev.y) * t;
+  // Lateral offset from the corridor centreline (axis toward the peaks).
+  const across = (cx - GAP.cx) * GAP.dz - (cz - GAP.cz) * GAP.dx;
+  if (Math.abs(across) > GAP.halfWidth) return false;
+  if (cy >= GAP.ceilingY) return false;
+  if (cy <= terrainHeight(cx, cz) + 8) return false;
+  return true;
+}
 
 function rawHeight(x, z) {
   let h = 45 + 55 * fbm(x / 420, z / 420) + 35 * (1 - Math.abs(2 * fbm(x / 900 + 4, z / 900 + 9) - 1));

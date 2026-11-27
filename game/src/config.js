@@ -22,7 +22,9 @@ export const TOUCHDOWN = {
   HARD_VY: 6.0,
   MAX_BANK: 0.2, // radians; more bank than this on contact is a crash
   MAX_HEADING_ERROR: 0.2, // radians off the runway heading
-  MIN_SPEED: 18, // m/s; slower than this is a stall into the ground
+  // No fixed minimum touchdown speed: the live floor is the stall speed
+  // for the loaded cargo (STALL_BASE in flight_model.js), so a heavy load
+  // can never legally touch down slower than its own wing can carry it.
   MAX_SPEED: 38, // m/s; faster than this overshoots the strip
 };
 
